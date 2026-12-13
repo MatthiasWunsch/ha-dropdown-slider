@@ -26,7 +26,7 @@
  * No build step: plain web component, no dependencies.
  */
 
-const VERSION = "1.3.1";
+const VERSION = "1.4.0";
 
 const PENDING_TIMEOUT = 4000; // ms we keep showing the chosen option while HA catches up
 const HOLD_TIME = 500; // ms without sliding that opens more-info
@@ -45,6 +45,19 @@ const THEME_COLORS = new Set([
 ]);
 
 // Theme color name → its variable; [r, g, b] → rgb(); anything else (e.g. #e07a5f) as is.
+// The options a card shows, in order:
+// - no `options:` → the entity's first DEFAULT_MAX options;
+// - otherwise the listed ones (minus `hidden: true` and ones the entity no longer has),
+//   then every option of the entity the list doesn't mention yet (e.g. added later).
+const shownOptions = (configured, entityOptions) => {
+  if (!configured) return entityOptions.slice(0, DEFAULT_MAX).map((option) => ({ option }));
+  const known = new Set(entityOptions);
+  const mentioned = new Set(configured.map((o) => o.option));
+  return configured
+    .filter((o) => !o.hidden && (!entityOptions.length || known.has(o.option)))
+    .concat(entityOptions.filter((o) => !mentioned.has(o)).map((option) => ({ option })));
+};
+
 const cssColor = (color) => {
   if (Array.isArray(color)) return `rgb(${color.slice(0, 3).join(", ")})`;
   return THEME_COLORS.has(color) ? `var(--${color}-color)` : String(color);
@@ -333,9 +346,7 @@ class DropdownSliderCard extends HTMLElement {
 
   // The segments to show: the configured list, or every option of the entity.
   _resolveOptions(stateObj) {
-    const list =
-      this._config.options ??
-      (stateObj?.attributes?.options ?? []).slice(0, DEFAULT_MAX).map((o) => ({ option: String(o) }));
+    const list = shownOptions(this._config.options, (stateObj?.attributes?.options ?? []).map(String));
     return list.map((o) => {
       const target = o.tap_action?.target?.entity_id ?? o.tap_action?.service_data?.entity_id;
       const targetId = Array.isArray(target) ? (target.length === 1 ? target[0] : null) : target;
@@ -643,27 +654,45 @@ class DropdownSliderCard extends HTMLElement {
 // ---------- Visual editor ----------
 
 const EDITOR_STYLE = `
-  .hint { color: var(--secondary-text-color); font-size: 14px; margin: 16px 0 8px; }
-  h3 { font-size: 16px; font-weight: 500; margin: 24px 0 4px; }
-  .opt {
+  .hint { color: var(--secondary-text-color); font-size: 13px; line-height: 18px; margin: 4px 0 8px; }
+  h3 { font-size: 16px; font-weight: 500; margin: 24px 0 0; }
+  .list {
     border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.25));
     border-radius: 12px;
-    padding: 8px 12px 12px;
-    margin-top: 8px;
+    overflow: hidden;
   }
-  .opt.hidden .form { display: none; }
-  .opt.hidden .head .name { color: var(--secondary-text-color); }
-  .head { display: flex; align-items: center; gap: 4px; min-height: 40px; }
-  .head .name { flex: 1; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .head button {
+  .opt + .opt { border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.25)); }
+  .row {
+    display: flex; align-items: center; gap: 4px;
+    min-height: 52px; padding: 0 4px 0 12px;
+  }
+  .chip {
+    flex: none; width: 32px; height: 32px; margin-right: 8px;
     display: flex; align-items: center; justify-content: center;
-    width: 36px; height: 36px; padding: 0; border: none; border-radius: 50%;
-    background: none; color: var(--primary-text-color); cursor: pointer;
+    border-radius: var(--ha-tile-icon-border-radius, 50%);
+    color: var(--ed-color, var(--primary-color));
+    background: color-mix(in srgb, var(--ed-color, var(--primary-color)) 20%, transparent);
+    --mdc-icon-size: 18px;
+    font-size: 12px; font-weight: 600;
   }
-  .head button:hover { background: rgba(127, 127, 127, 0.15); }
-  .head button[disabled] { opacity: 0.3; cursor: default; background: none; }
-  .head label { display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 14px; }
-  .head input { width: 18px; height: 18px; accent-color: var(--primary-color); cursor: pointer; }
+  .text { flex: 1; min-width: 0; cursor: pointer; }
+  .label { font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sub { font-size: 12px; color: var(--secondary-text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sub.warn { color: var(--warning-color, #ff9800); }
+  .opt.hidden .chip, .opt.hidden .text { opacity: 0.45; }
+  .row button {
+    flex: none; display: flex; align-items: center; justify-content: center;
+    width: 36px; height: 36px; padding: 0; border: none; border-radius: 50%;
+    background: none; color: var(--secondary-text-color); cursor: pointer;
+    --mdc-icon-size: 20px;
+  }
+  .row button:hover { background: rgba(127, 127, 127, 0.15); color: var(--primary-text-color); }
+  .row button[disabled] { opacity: 0.25; cursor: default; background: none; }
+  .row button.on { color: var(--primary-text-color); }
+  .details { display: none; padding: 4px 12px 12px 52px; }
+  .opt.open .details { display: block; }
+  .opt.open .expand ha-icon { transform: rotate(180deg); }
+  .expand ha-icon { transition: transform 150ms ease; }
 `;
 
 const MAIN_SCHEMA = [
@@ -712,8 +741,11 @@ const LABELS = {
   icon: "Icon",
 };
 
-// One block per option of the entity: show/hide, move up/down, label, icon, color.
-// Writes `options:` as the shown options in their order. Actions stay YAML-only but are kept.
+// The options list: every option of the entity, one compact row each (chip preview, label,
+// move up/down, show/hide, expand for label, icon and color). New options of the entity
+// appear by themselves, shown. Writes `options:` with every row in order; hidden rows get
+// `hidden: true`. Options the entity no longer has are marked and can be removed.
+// Actions (tap_action) stay YAML-only but are kept.
 class DropdownSliderCardEditor extends HTMLElement {
   constructor() {
     super();
@@ -721,6 +753,7 @@ class DropdownSliderCardEditor extends HTMLElement {
     this._config = null;
     this._hass = null;
     this._structure = null;
+    this._open = new Set(); // expanded rows, by option
   }
 
   set hass(hass) {
@@ -733,37 +766,58 @@ class DropdownSliderCardEditor extends HTMLElement {
     this._render();
   }
 
-  // Options of the card: shown ones (from the config, in its order) first, then the
-  // entity's other options, hidden.
+  _entityOptions() {
+    return (this._hass?.states[this._config.entity]?.attributes?.options ?? []).map(String);
+  }
+
+  // All rows in order: configured ones first (as in the config), then the entity's options
+  // the config doesn't mention, each with shown / missing flags.
   _rows() {
-    const entityOptions = (this._hass?.states[this._config.entity]?.attributes?.options ?? []).map(String);
+    const entityOptions = this._entityOptions();
+    const known = new Set(entityOptions);
     const configured = Array.isArray(this._config.options)
       ? this._config.options
           .map((o) => (typeof o === "string" || typeof o === "number" ? { option: String(o) } : { ...o }))
           .filter((o) => o && o.option !== undefined && o.option !== null && o.option !== "")
-          .map((o) => ({ ...o, option: String(o.option), shown: true }))
-      : entityOptions.slice(0, DEFAULT_MAX).map((option) => ({ option, shown: true }));
-    const seen = new Set(configured.map((o) => o.option));
-    return configured.concat(entityOptions.filter((o) => !seen.has(o)).map((option) => ({ option, shown: false })));
+          .map((o) => ({ ...o, option: String(o.option) }))
+      : null;
+    const shown = new Set(shownOptions(configured, entityOptions).map((o) => o.option));
+    const rows = (configured ?? []).map(({ hidden, ...o }) => ({
+      ...o,
+      shown: shown.has(o.option),
+      missing: entityOptions.length > 0 && !known.has(o.option),
+    }));
+    const mentioned = new Set(rows.map((r) => r.option));
+    entityOptions
+      .filter((o) => !mentioned.has(o))
+      .forEach((option) => rows.push({ option, shown: shown.has(option), missing: false }));
+    return rows;
   }
 
   _render() {
     if (!this._config || !this._hass) return;
     this._rowsCache = this._rows();
-    const structure = JSON.stringify([this._config.entity, this._rowsCache.map((r) => [r.option, r.shown])]);
-    if (structure !== this._structure) {
+    const rows = this._rowsCache;
+    const structure = JSON.stringify([
+      this._config.entity,
+      rows.map((r) => [r.option, r.shown, r.missing, r.label, r.icon, r.color]),
+      [...this._open],
+    ]);
+    // Rebuild only when the list itself changes; typing only updates values (keeps focus).
+    const typing = this._typing;
+    this._typing = false;
+    if (structure !== this._structure && !typing) {
       this._structure = structure;
       this._build();
+    } else if (typing) {
+      this._structure = structure;
+      this._updateRowHeads();
     }
-    // Update values in place (keeps focus and cursor while typing).
     this._main.hass = this._hass;
-    this._main.data = {
-      orientation: "horizontal",
-      show_labels: true,
-      ...this._config,
-    };
-    this._optionForms.forEach((form, i) => {
-      const r = this._rowsCache[i];
+    this._main.data = { orientation: "horizontal", show_labels: true, ...this._config };
+    this._forms.forEach((form, option) => {
+      const r = rows.find((x) => x.option === option);
+      if (!r) return;
       form.hass = this._hass;
       form.data = { label: r.label ?? "", icon: r.icon ?? "", color: r.color ?? "" };
     });
@@ -779,81 +833,136 @@ class DropdownSliderCardEditor extends HTMLElement {
     main.addEventListener("value-changed", (e) => {
       e.stopPropagation();
       const value = { ...e.detail.value };
-      if (value.entity !== this._config.entity) delete value.options; // new entity: start with all its options
+      if (value.entity !== this._config.entity) delete value.options; // new entity: start fresh
       this._emit(value);
     });
     root.querySelector(".main").appendChild(main);
     this._main = main;
 
     const box = root.querySelector(".options");
-    this._optionForms = [];
+    this._forms = new Map();
+    this._heads = new Map();
     const rows = this._rowsCache;
     if (!rows.length) {
-      box.innerHTML = `<div class="hint">Choose an entity to set up its options.</div>`;
+      box.innerHTML = `<h3>Options</h3><div class="hint">Choose an entity to set up its options.</div>`;
       return;
     }
-    box.innerHTML = `<h3>Options</h3><div class="hint">Shown options appear in this order. Turn an option off to hide it.</div>`;
-    const lastShown = rows.reduce((n, r, i) => (r.shown ? i : n), -1);
+    box.innerHTML = `
+      <h3>Options</h3>
+      <div class="hint">Every option of the entity, in the card's order. New options appear by
+        themselves. Use the eye to hide one, the arrow on the right for label, icon and color.</div>
+      <div class="list"></div>`;
+    const list = box.querySelector(".list");
     rows.forEach((r, i) => {
       const el = document.createElement("div");
-      el.className = `opt${r.shown ? "" : " hidden"}`;
+      const open = this._open.has(r.option);
+      el.className = `opt${r.shown ? "" : " hidden"}${open ? " open" : ""}`;
       el.innerHTML = `
-        <div class="head">
-          <span class="name"></span>
-          <button class="up" title="Move up"${!r.shown || i === 0 ? " disabled" : ""}><ha-icon icon="mdi:arrow-up"></ha-icon></button>
-          <button class="down" title="Move down"${!r.shown || i >= lastShown ? " disabled" : ""}><ha-icon icon="mdi:arrow-down"></ha-icon></button>
-          <label><input type="checkbox"${r.shown ? " checked" : ""}> Show</label>
+        <div class="row">
+          <div class="chip"></div>
+          <div class="text">
+            <div class="label"></div>
+            <div class="sub"></div>
+          </div>
+          <button class="up" title="Move up"${i === 0 ? " disabled" : ""}><ha-icon icon="mdi:arrow-up"></ha-icon></button>
+          <button class="down" title="Move down"${i === rows.length - 1 ? " disabled" : ""}><ha-icon icon="mdi:arrow-down"></ha-icon></button>
+          ${
+            r.missing
+              ? `<button class="remove" title="Remove (no longer an option of the entity)"><ha-icon icon="mdi:delete-outline"></ha-icon></button>`
+              : `<button class="eye${r.shown ? " on" : ""}" title="${r.shown ? "Hide" : "Show"}"><ha-icon icon="${r.shown ? "mdi:eye" : "mdi:eye-off"}"></ha-icon></button>`
+          }
+          <button class="expand" title="Label, icon, color"><ha-icon icon="mdi:chevron-down"></ha-icon></button>
         </div>
-        <div class="form"></div>`;
-      el.querySelector(".name").textContent = r.option;
+        <div class="details"></div>`;
       el.querySelectorAll("ha-icon").forEach((ic) => (ic.icon = ic.getAttribute("icon")));
       el.querySelector(".up").addEventListener("click", () => this._move(i, -1));
       el.querySelector(".down").addEventListener("click", () => this._move(i, 1));
-      el.querySelector("input").addEventListener("change", (e) => this._toggle(i, e.target.checked));
-      const form = document.createElement("ha-form");
-      form.schema = OPTION_SCHEMA;
-      form.computeLabel = (s) => LABELS[s.name];
-      form.addEventListener("value-changed", (e) => {
-        e.stopPropagation();
-        this._changeOption(i, e.detail.value);
-      });
-      el.querySelector(".form").appendChild(form);
-      box.appendChild(el);
-      this._optionForms.push(form);
+      el.querySelector(".eye")?.addEventListener("click", () => this._toggle(i));
+      el.querySelector(".remove")?.addEventListener("click", () => this._remove(i));
+      const toggleOpen = () => {
+        if (this._open.has(r.option)) this._open.delete(r.option);
+        else this._open.add(r.option);
+        this._render();
+      };
+      el.querySelector(".expand").addEventListener("click", toggleOpen);
+      el.querySelector(".text").addEventListener("click", toggleOpen);
+      if (open) {
+        const form = document.createElement("ha-form");
+        form.schema = OPTION_SCHEMA;
+        form.computeLabel = (s) => LABELS[s.name];
+        form.addEventListener("value-changed", (e) => {
+          e.stopPropagation();
+          this._changeOption(r.option, e.detail.value);
+        });
+        el.querySelector(".details").appendChild(form);
+        this._forms.set(r.option, form);
+      }
+      list.appendChild(el);
+      this._heads.set(r.option, el);
     });
+    this._updateRowHeads();
+  }
+
+  // Chip preview, label and subtitle of each row.
+  _updateRowHeads() {
+    for (const r of this._rowsCache) {
+      const el = this._heads?.get(r.option);
+      if (!el) continue;
+      const chip = el.querySelector(".chip");
+      const color = r.color ? cssColor(r.color) : this._config.color ? cssColor(this._config.color) : "";
+      if (color) chip.style.setProperty("--ed-color", color);
+      else chip.style.removeProperty("--ed-color");
+      if (r.icon) {
+        if (chip.firstElementChild?.tagName !== "HA-ICON") chip.innerHTML = "<ha-icon></ha-icon>";
+        chip.firstElementChild.icon = r.icon;
+      } else {
+        chip.textContent = r.option.slice(0, 3);
+      }
+      el.querySelector(".label").textContent = r.label || r.option;
+      const sub = el.querySelector(".sub");
+      sub.classList.toggle("warn", r.missing);
+      sub.textContent = r.missing
+        ? `${r.option} · no longer an option of the entity`
+        : `${r.label && r.label !== r.option ? `${r.option} · ` : ""}${r.shown ? "shown" : "hidden"}`;
+    }
   }
 
   _writeOptions(rows) {
-    const options = rows
-      .filter((r) => r.shown)
-      .map(({ shown, ...o }) => {
-        for (const k of ["label", "icon", "color"]) if (o[k] === "" || o[k] === undefined) delete o[k];
-        return o;
-      });
+    const options = rows.map(({ shown, missing, ...o }) => {
+      for (const k of ["label", "icon", "color"]) if (o[k] === "" || o[k] === undefined) delete o[k];
+      if (!shown && !missing) o.hidden = true;
+      return o;
+    });
     this._emit({ ...this._config, options });
   }
 
   _move(i, dir) {
     const rows = this._rows();
     const j = i + dir;
-    if (j < 0 || j >= rows.length || !rows[j].shown) return;
+    if (j < 0 || j >= rows.length) return;
     [rows[i], rows[j]] = [rows[j], rows[i]];
     this._writeOptions(rows);
   }
 
-  _toggle(i, shown) {
+  _toggle(i) {
     const rows = this._rows();
-    const [row] = rows.splice(i, 1);
-    row.shown = shown;
-    // Shown: goes to the end of the shown ones. Hidden: moves below them.
-    const lastShown = rows.reduce((n, r, k) => (r.shown ? k : n), -1);
-    rows.splice(lastShown + 1, 0, row);
+    rows[i].shown = !rows[i].shown;
     this._writeOptions(rows);
   }
 
-  _changeOption(i, value) {
+  _remove(i) {
     const rows = this._rows();
+    this._open.delete(rows[i].option);
+    rows.splice(i, 1);
+    this._writeOptions(rows);
+  }
+
+  _changeOption(option, value) {
+    const rows = this._rows();
+    const i = rows.findIndex((r) => r.option === option);
+    if (i < 0) return;
     rows[i] = { ...rows[i], label: value.label, icon: value.icon, color: value.color };
+    this._typing = true;
     this._writeOptions(rows);
   }
 

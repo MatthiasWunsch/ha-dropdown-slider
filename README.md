@@ -54,10 +54,23 @@ options:                   # optional, default: the entity's options in its orde
     icon: mdi:lightbulb-off-outline
     color: blue-grey       # optional, overrides color for this option: a theme color name,
                            # any CSS color (#e07a5f) or [r, g, b]
+  - option: IIII
+    hidden: true           # not on the card
+  - option: Kino
+    hidden: true
 ```
 
-`options` decides which of the entity's options are shown and in which order; leave out
-the ones you don't want (here IIII and Kino). Options can also be plain strings (`- "0"`).
+`options` sets the order and the look of each option. Options of the entity that the list
+doesn't mention (e.g. added to the input_select later) are shown at the end automatically.
+To hide one, list it with `hidden: true`:
+
+```yaml
+  - option: Kino
+    hidden: true
+```
+
+Without `options:`, the card shows the entity's first 6 options. Options can also be plain
+strings (`- "0"`). Listed options the entity no longer has are left out.
 
 Choosing an option calls `select_option` on the entity. To run something else instead,
 give the option a `tap_action` (`perform-action`, also the older `call-service`,
@@ -75,8 +88,10 @@ give the option a `tap_action` (`perform-action`, also the older `call-service`,
         transition: 1
 ```
 
-All settings are also in the visual editor: it lists every option of the entity with
-Show on/off, up/down to reorder, and label, icon and color per option. Actions
+All settings are also in the visual editor: it lists every option of the entity as a
+compact row with a preview of its chip, up/down to reorder, an eye to show or hide it, and
+an arrow that opens label, icon and color. Options the entity no longer has are marked and
+can be removed. Actions
 (`tap_action`) are YAML-only, but the editor keeps them.
 
 In dashboard edit mode the card doesn't react to taps or drags, so the dashboard's own
