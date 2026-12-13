@@ -39,7 +39,7 @@ entity: input_select.wohnkuche_szene
 color: amber               # optional: theme color name or any CSS color
 orientation: horizontal    # optional: horizontal | vertical | auto
 show_labels: true          # optional, default true
-options:                   # optional, default: all options of the entity, in its order
+options:                   # optional, default: the entity's options in its order (the first 6)
   - option: III            # the entity's option this segment stands for
     label: Hell            # optional, default: the option
     icon: mdi:lamps        # optional

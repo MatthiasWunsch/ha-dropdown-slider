@@ -12,7 +12,7 @@
  *   color: amber              # optional: theme color name or any CSS color (default: theme's slider color)
  *   orientation: horizontal   # optional: horizontal | vertical | auto (default horizontal)
  *   show_labels: true         # optional (default true)
- *   options:                  # optional, default: all options of the entity
+ *   options:                  # optional, default: the entity's options (the first 6)
  *     - option: III           # the entity's option this segment stands for
  *       label: Hell           # optional, default: the option
  *       icon: mdi:lamps       # optional (with a scene action: the scene's icon)
@@ -32,6 +32,7 @@ const PENDING_TIMEOUT = 4000; // ms we keep showing the chosen option while HA c
 const HOLD_TIME = 500; // ms without sliding that opens more-info
 const MOVE_SLOP = 6; // px before a press counts as a slide
 
+const DEFAULT_MAX = 6; // without `options:`, the entity's first 6 options are shown
 const DISABLED_STATES = ["unavailable", "unknown"];
 const DOMAINS = ["input_select", "select"];
 
@@ -316,7 +317,9 @@ class DropdownSliderCard extends HTMLElement {
 
   // The segments to show: the configured list, or every option of the entity.
   _resolveOptions(stateObj) {
-    const list = this._config.options ?? (stateObj?.attributes?.options ?? []).map((o) => ({ option: String(o) }));
+    const list =
+      this._config.options ??
+      (stateObj?.attributes?.options ?? []).slice(0, DEFAULT_MAX).map((o) => ({ option: String(o) }));
     return list.map((o) => {
       const target = o.tap_action?.target?.entity_id ?? o.tap_action?.service_data?.entity_id;
       const targetId = Array.isArray(target) ? (target.length === 1 ? target[0] : null) : target;
@@ -716,7 +719,7 @@ class DropdownSliderCardEditor extends HTMLElement {
           .map((o) => (typeof o === "string" || typeof o === "number" ? { option: String(o) } : { ...o }))
           .filter((o) => o && o.option !== undefined && o.option !== null && o.option !== "")
           .map((o) => ({ ...o, option: String(o.option), shown: true }))
-      : entityOptions.map((option) => ({ option, shown: true }));
+      : entityOptions.slice(0, DEFAULT_MAX).map((option) => ({ option, shown: true }));
     const seen = new Set(configured.map((o) => o.option));
     return configured.concat(entityOptions.filter((o) => !seen.has(o)).map((option) => ({ option, shown: false })));
   }
