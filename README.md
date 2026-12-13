@@ -1,8 +1,8 @@
 # Dropdown Slider Card
 
 Picks one option of an `input_select` or `select` in Home Assistant. The options sit in a
-row as one element, like the iOS 26 tab bar: a glass pill with a highlight (the "lens") on
-the active option.
+row as one element, like the iOS 26 tab bar. The active option is highlighted (the "lens")
+the way the theme shows an active icon chip on tiles.
 
 - Tap an option to choose it: it dips briefly and the lens glides over to it. Or press and slide the lens across the row: it swells a
   little, follows your finger, snaps to the nearest option and chooses it on release.
@@ -14,7 +14,10 @@ the active option.
 - Icons: per option, or taken from the scene its action turns on. Labels below the icons
   (`show_labels: false` hides them).
 - Fits HA's default themes and Interior Refine / Atelier (light and dark): background,
-  border, shadow and corner radius are the theme's card styles; the lens nests in the corners.
+  border, shadow and corner radius are the theme's card styles. The lens looks like the
+  theme's active tile icon chip: the color at 20 % with a colored icon (HA default, round),
+  or filled with the theme's on-state glyph color (Interior themes, `--rf-on-state`,
+  shaped by `--ha-tile-icon-border-radius`).
 - Theme colors: active uses the theme's slider color (`--slider-color`, HA default: primary),
   or `color`, or a per-option `color`. Fonts and easing follow the theme (Refine's `--rf-*`
   tokens when present). For an iOS-style pill set `--dropdown-slider-radius: 999px`

@@ -2,9 +2,10 @@
  * Dropdown Slider Card for Home Assistant
  *
  * Picks one option of an input_select / select entity. The options sit in a row as one
- * element, like the iOS 26 tab bar: a glass pill with a highlight ("lens") on the active
- * option. Tap an option to choose it (the lens glides over), or press and slide the lens across the row; it
- * snaps to the nearest option and the choice is made on release.
+ * element, like the iOS 26 tab bar, with a highlight ("lens") on the active option that
+ * looks like the active icon chip on tiles. Tap an option to choose it (the lens glides
+ * over), or press and slide the lens across the row; it snaps to the nearest option and
+ * the choice is made on release.
  *
  *   type: custom:dropdown-slider-card
  *   entity: input_select.wohnkuche_szene
@@ -25,7 +26,7 @@
  * No build step: plain web component, no dependencies.
  */
 
-const VERSION = "1.1.0";
+const VERSION = "1.2.0";
 
 const PENDING_TIMEOUT = 4000; // ms we keep showing the chosen option while HA catches up
 const HOLD_TIME = 500; // ms without sliding that opens more-info
@@ -100,26 +101,19 @@ const STYLE = `
   }
   .track.disabled { cursor: not-allowed; opacity: 0.5; }
 
-  /* ---------- The lens: glass highlight on the active option ---------- */
+  /* ---------- The lens: highlight on the active option, styled as a tile's active icon chip ---------- */
   .lens {
     position: absolute;
     top: var(--ds-pad);
     left: var(--ds-pad);
     width: calc((100% - 2 * var(--ds-pad)) / var(--ds-n));
     height: calc(100% - 2 * var(--ds-pad));
-    /* Nested in the card's corners: card radius minus the gap, never sharper than 4px. */
-    border-radius: var(--dropdown-slider-lens-radius, max(4px, calc(var(--ds-radius) - var(--ds-pad))));
+    /* Shaped like the theme's tile icon chip (HA default: round, i.e. a pill here). */
+    border-radius: var(--dropdown-slider-lens-radius, var(--ha-tile-icon-border-radius, 999px));
     transform: translateX(calc(100% * var(--ds-pos, 0))) scale(1);
-    /* Glass: the option's color as a tint, a soft sheen on top, a light rim and a small shadow. */
-    background:
-      linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 65%),
-      color-mix(in srgb, var(--ds-color) 22%, transparent);
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.30),
-      inset 0 0 0 1px color-mix(in srgb, var(--ds-color) 30%, transparent),
-      0 2px 8px rgba(0, 0, 0, 0.12);
-    -webkit-backdrop-filter: blur(6px) saturate(180%);
-    backdrop-filter: blur(6px) saturate(180%);
+    /* Looks like the active icon chip on tiles: the color at 20 % (HA default), or filled
+       where the theme fills active chips (Interior Refine / Atelier, see .filled). */
+    background-color: color-mix(in srgb, var(--ds-color) var(--ds-chip-fill, 20%), transparent);
     transition:
       transform 420ms var(--ds-spring),
       background-color var(--ds-dur) var(--ds-ease),
@@ -169,14 +163,21 @@ const STYLE = `
     transition: color var(--ds-dur) var(--ds-ease), transform var(--ds-dur) var(--ds-ease);
     pointer-events: none;
   }
-  /* Active: the option's color, nudged toward the text color so it reads on its own tint. */
   /* Pressed option (tap feedback before the lens moves over). */
   .opt.pressing {
     transform: scale(0.9);
     transition: transform 120ms var(--ds-ease);
   }
+  /* Active: icon and label in the option's color, as the glyph in a tile's active chip. */
   .opt.active {
-    color: color-mix(in srgb, var(--ds-opt-color, var(--ds-color)) 72%, var(--primary-text-color));
+    color: var(--ds-opt-color, var(--ds-color));
+  }
+  /* Themes with filled active chips: full color behind, the theme's on-state color on top. */
+  .filled {
+    --ds-chip-fill: 100%;
+  }
+  .filled .opt.active {
+    color: var(--rf-on-state, #fff);
   }
   .opt ha-icon {
     --mdc-icon-size: 22px;
@@ -452,6 +453,8 @@ class DropdownSliderCard extends HTMLElement {
     this._build();
 
     const { track } = this._els;
+    // Interior Refine / Atelier fill active chips and set --rf-on-state for the glyph on them.
+    track.classList.toggle("filled", !!getComputedStyle(this).getPropertyValue("--rf-on-state").trim());
     if (this._config.color) track.style.setProperty("--ds-active-color", cssColor(this._config.color));
     else track.style.removeProperty("--ds-active-color");
 
