@@ -3,7 +3,7 @@
  *
  * Picks one option of an input_select / select entity. The options sit in a row as one
  * element, like the iOS 26 tab bar: a glass pill with a highlight ("lens") on the active
- * option. Tap an option to choose it, or press and slide the lens across the row; it
+ * option. Tap an option to choose it (the lens glides over), or press and slide the lens across the row; it
  * snaps to the nearest option and the choice is made on release.
  *
  *   type: custom:dropdown-slider-card
@@ -14,13 +14,9 @@
  *   options:                  # optional, default: all options of the entity
  *     - option: III           # the entity's option this segment stands for
  *       label: Hell           # optional, default: the option
- *       icon: mdi:lamps       # optional, default: the icon of the scene its action turns on
+ *       icon: mdi:lamps       # optional (with a scene action: the scene's icon)
  *       color: amber          # optional, overrides the card's color for this option
- *       tap_action:           # optional, default: select the option on the entity
- *         action: perform-action
- *         perform_action: scene.turn_on
- *         target: { entity_id: scene.iii_hell }
- *         data: { transition: 1 }
+ *       tap_action: ...       # optional, default: select_option on the entity
  *     - "0"                   # a plain string works too
  *
  * Hold an option (without sliding) to open the entity's more-info dialog.
@@ -29,7 +25,7 @@
  * No build step: plain web component, no dependencies.
  */
 
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
 
 const PENDING_TIMEOUT = 4000; // ms we keep showing the chosen option while HA catches up
 const HOLD_TIME = 500; // ms without sliding that opens more-info
@@ -61,6 +57,8 @@ const STYLE = `
     /* The lens glides with a little overshoot, like iOS. */
     --ds-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
     --ds-pad: 4px;
+    /* Shape follows the theme's cards; set --dropdown-slider-radius: 999px for a pill. */
+    --ds-radius: var(--dropdown-slider-radius, var(--ha-card-border-radius, 12px));
   }
   ha-card {
     display: block;
@@ -69,18 +67,12 @@ const STYLE = `
     /* Outside a grid cell (card picker preview, masonry view) nothing gives the card a height. */
     min-height: var(--row-height, 56px);
     box-sizing: border-box;
-    border-radius: var(--dropdown-slider-radius, 999px);
+    /* Background, border and shadow stay the theme's; only the shape is set here. */
+    border-radius: var(--ds-radius);
     overflow: visible;
-    /* Glass: whatever the theme puts behind the card shows through, blurred. */
-    -webkit-backdrop-filter: blur(20px) saturate(170%);
-    backdrop-filter: blur(20px) saturate(170%);
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.10),
-      0 6px 24px rgba(0, 0, 0, 0.10);
   }
   ha-card.vertical {
     min-height: 240px;
-    border-radius: var(--dropdown-slider-radius, 28px);
   }
 
   .track {
@@ -115,16 +107,17 @@ const STYLE = `
     left: var(--ds-pad);
     width: calc((100% - 2 * var(--ds-pad)) / var(--ds-n));
     height: calc(100% - 2 * var(--ds-pad));
-    border-radius: var(--dropdown-slider-lens-radius, 999px);
+    /* Nested in the card's corners: card radius minus the gap, never sharper than 4px. */
+    border-radius: var(--dropdown-slider-lens-radius, max(4px, calc(var(--ds-radius) - var(--ds-pad))));
     transform: translateX(calc(100% * var(--ds-pos, 0))) scale(1);
+    /* Glass: the option's color as a tint, a soft sheen on top, a light rim and a small shadow. */
     background:
-      linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.04) 60%),
-      color-mix(in srgb, var(--ds-color) 24%, transparent);
+      linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 65%),
+      color-mix(in srgb, var(--ds-color) 22%, transparent);
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.40),
-      inset 0 -1px 1px rgba(0, 0, 0, 0.06),
-      inset 0 0 0 0.5px color-mix(in srgb, var(--ds-color) 45%, transparent),
-      0 4px 14px rgba(0, 0, 0, 0.16);
+      inset 0 1px 0 rgba(255, 255, 255, 0.30),
+      inset 0 0 0 1px color-mix(in srgb, var(--ds-color) 30%, transparent),
+      0 2px 8px rgba(0, 0, 0, 0.12);
     -webkit-backdrop-filter: blur(6px) saturate(180%);
     backdrop-filter: blur(6px) saturate(180%);
     transition:
@@ -137,7 +130,6 @@ const STYLE = `
   .vertical .lens {
     width: calc(100% - 2 * var(--ds-pad));
     height: calc((100% - 2 * var(--ds-pad)) / var(--ds-n));
-    border-radius: var(--dropdown-slider-lens-radius, 22px);
     transform: translateY(calc(100% * var(--ds-pos, 0))) scale(1);
   }
   .none .lens {
@@ -178,6 +170,11 @@ const STYLE = `
     pointer-events: none;
   }
   /* Active: the option's color, nudged toward the text color so it reads on its own tint. */
+  /* Pressed option (tap feedback before the lens moves over). */
+  .opt.pressing {
+    transform: scale(0.9);
+    transition: transform 120ms var(--ds-ease);
+  }
   .opt.active {
     color: color-mix(in srgb, var(--ds-opt-color, var(--ds-color)) 72%, var(--primary-text-color));
   }
@@ -505,20 +502,20 @@ class DropdownSliderCard extends HTMLElement {
 
   _onPointerDown(e) {
     if (this._isDisabled() || e.button > 0 || !this._options.length) return;
-    const pos = this._posFromEvent(e);
-    const index = Math.round(pos);
+    const index = Math.round(this._posFromEvent(e));
+    const current = this._currentIndex();
     this._els.track.setPointerCapture?.(e.pointerId);
     this._press = {
       x: e.clientX,
       y: e.clientY,
       index,
-      startIndex: this._currentIndex(),
       sliding: false,
       held: false,
       holdTimer: setTimeout(() => this._onHold(), HOLD_TIME),
     };
-    this._els.track.classList.add("pressed");
-    this._render(index, index);
+    // A press only gives feedback; the lens glides over on release (or follows a slide).
+    this._els.opts[index]?.classList.add("pressing");
+    if (index === current) this._els.track.classList.add("pressed");
   }
 
   _onPointerMove(e) {
@@ -527,7 +524,10 @@ class DropdownSliderCard extends HTMLElement {
     if (!p.sliding && Math.hypot(e.clientX - p.x, e.clientY - p.y) > MOVE_SLOP) {
       p.sliding = true;
       clearTimeout(p.holdTimer);
-      this._els.track.classList.add("sliding");
+      this._els.opts.forEach((el) => el.classList.remove("pressing"));
+      // The lens swells and catches up with the finger, then follows it exactly.
+      this._els.track.classList.add("pressed");
+      p.catchUp = setTimeout(() => this._press === p && this._els.track.classList.add("sliding"), 160);
     }
     if (!p.sliding) return;
     const pos = this._posFromEvent(e);
@@ -543,9 +543,11 @@ class DropdownSliderCard extends HTMLElement {
     const p = this._press;
     if (!p) return;
     clearTimeout(p.holdTimer);
+    clearTimeout(p.catchUp);
     this._press = null;
     this._els.track.releasePointerCapture?.(e.pointerId);
     this._els.track.classList.remove("pressed", "sliding");
+    this._els.opts.forEach((el) => el.classList.remove("pressing"));
     if (p.held || e.type !== "pointerup") {
       // Held for more-info, or the browser took the gesture over (page scroll): change nothing.
       this._render();
@@ -560,6 +562,7 @@ class DropdownSliderCard extends HTMLElement {
     if (!p || p.sliding) return;
     p.held = true;
     this._els.track.classList.remove("pressed");
+    this._els.opts.forEach((el) => el.classList.remove("pressing"));
     this._render();
     this._fireHaptic("medium");
     this.dispatchEvent(

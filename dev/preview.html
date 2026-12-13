@@ -6,7 +6,7 @@
 <!--
   Preview without Home Assistant: a fake `hass` object and stand-ins for <ha-card> and
   <ha-icon>. Serve the repo root (python3 -m http.server) and open
-    http://localhost:8000/dev/preview.html                 HA default (light)
+    http://localhost:8000/dev/preview.html                 HA default (light; ?theme=dark for dark)
     http://localhost:8000/dev/preview.html?theme=atelier   Refine Atelier, evening
     http://localhost:8000/dev/preview.html?theme=atelier-day
   Service calls are logged below the cards and change the fake state
@@ -29,6 +29,15 @@
     --state-icon-color: #44739e;
     --amber-color: #ffc107;
     --blue-grey-color: #607d8b;
+  }
+  /* HA default, dark */
+  body.dark {
+    --primary-text-color: #e1e1e1;
+    --secondary-text-color: #9b9b9b;
+    --primary-background-color: #111111;
+    --card-background-color: #1c1c1c;
+    --ha-card-background: #1c1c1c;
+    --ha-card-border-color: rgba(225, 225, 225, 0.12);
   }
   /* Refine Atelier: values from ha-theme/themes/refine-atelier.yaml */
   body.atelier, body.atelier-day {
@@ -132,10 +141,20 @@
   hass = makeHass();
   window.setState = (id, v) => { states[id].state = v; refresh(); };
 
-  const scene = (id) => ({ action: "perform-action", perform_action: "scene.turn_on", target: { entity_id: id }, data: { transition: 1 } });
   const wohnkueche = {
     entity: "input_select.wohnkuche_szene",
     color: "amber",
+    options: [
+      { option: "III", label: "Hell", icon: "mdi:lamps" },
+      { option: "II", label: "Ambiente", icon: "mdi:lamps-outline" },
+      { option: "I", label: "Kerzen", icon: "mdi:candle" },
+      { option: "0", label: "Aus", icon: "mdi:lightbulb-off-outline", color: "blue-grey" },
+    ],
+  };
+  // With actions instead of select_option: each option turns on its scene.
+  const scene = (id) => ({ action: "perform-action", perform_action: "scene.turn_on", target: { entity_id: id }, data: { transition: 1 } });
+  const viaScenes = {
+    ...wohnkueche,
     options: [
       { option: "III", label: "Hell", tap_action: scene("scene.iii_hell") },
       { option: "II", label: "Ambiente", tap_action: scene("scene.ii_ambiente") },
@@ -145,7 +164,7 @@
   };
   const configs = [
     wohnkueche,
-    { ...wohnkueche, show_labels: false, _class: "half" },
+    { ...viaScenes, show_labels: false, _class: "half" },
     { entity: "select.tv_mode", _class: "half" },
     { entity: "input_select.wohnkuche_szene" },
     { entity: "input_select.offline", _class: "half" },

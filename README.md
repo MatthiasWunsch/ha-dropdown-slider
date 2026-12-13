@@ -4,7 +4,7 @@ Picks one option of an `input_select` or `select` in Home Assistant. The options
 row as one element, like the iOS 26 tab bar: a glass pill with a highlight (the "lens") on
 the active option.
 
-- Tap an option to choose it. Or press and slide the lens across the row: it swells a
+- Tap an option to choose it: it dips briefly and the lens glides over to it. Or press and slide the lens across the row: it swells a
   little, follows your finger, snaps to the nearest option and chooses it on release.
   Sliding off vertically scrolls the page instead and changes nothing.
 - Each option can run its own action (e.g. turn on a scene). Without one, the card calls
@@ -13,10 +13,12 @@ the active option.
   doesn't show, no option is highlighted.
 - Icons: per option, or taken from the scene its action turns on. Labels below the icons
   (`show_labels: false` hides them).
+- Fits HA's default themes and Interior Refine / Atelier (light and dark): background,
+  border, shadow and corner radius are the theme's card styles; the lens nests in the corners.
 - Theme colors: active uses the theme's slider color (`--slider-color`, HA default: primary),
   or `color`, or a per-option `color`. Fonts and easing follow the theme (Refine's `--rf-*`
-  tokens when present). The pill shape can be changed with `--dropdown-slider-radius`
-  and `--dropdown-slider-lens-radius` (e.g. via card-mod).
+  tokens when present). For an iOS-style pill set `--dropdown-slider-radius: 999px`
+  (e.g. via card-mod); `--dropdown-slider-lens-radius` sets the lens on its own.
 - Horizontal and 1 row × 12 columns by default in a sections view, resizable.
   `orientation: vertical` (6 rows × 3 columns) or `auto` (by card shape) also work.
 - Hold an option (without sliding) to open the entity's more-info dialog.
@@ -37,47 +39,39 @@ show_labels: true          # optional, default true
 options:                   # optional, default: all options of the entity, in its order
   - option: III            # the entity's option this segment stands for
     label: Hell            # optional, default: the option
-    icon: mdi:lamps        # optional, default: icon of the scene the action turns on
-    tap_action:            # optional, default: select the option on the entity
+    icon: mdi:lamps        # optional
+  - option: II
+    label: Ambiente
+    icon: mdi:lamps-outline
+  - option: I
+    label: Kerzen
+    icon: mdi:candle
+  - option: "0"
+    label: Aus
+    icon: mdi:lightbulb-off-outline
+    color: blue-grey       # optional, overrides color for this option
+```
+
+`options` decides which of the entity's options are shown and in which order; leave out
+the ones you don't want (here IIII and Kino). Options can also be plain strings (`- "0"`).
+
+Choosing an option calls `select_option` on the entity. To run something else instead,
+give the option a `tap_action` (`perform-action`, also the older `call-service`,
+`more-info` or `navigate`); its icon then defaults to the icon of the scene it turns on:
+
+```yaml
+  - option: III
+    label: Hell
+    tap_action:
       action: perform-action
       perform_action: scene.turn_on
       target:
         entity_id: scene.iii_hell
       data:
         transition: 1
-  - option: II
-    label: Ambiente
-    tap_action:
-      action: perform-action
-      perform_action: scene.turn_on
-      target:
-        entity_id: scene.ii_ambiente
-      data:
-        transition: 1
-  - option: I
-    label: Kerzen
-    tap_action:
-      action: perform-action
-      perform_action: scene.turn_on
-      target:
-        entity_id: scene.i_kerzenschein
-      data:
-        transition: 1
-  - option: "0"
-    label: Aus
-    color: blue-grey       # optional, overrides color for this option
-    tap_action:
-      action: perform-action
-      perform_action: scene.turn_on
-      target:
-        entity_id: scene.oben_und_aussen_aus
-      data:
-        transition: 1
 ```
 
-Options can also be plain strings (`- "0"`). `tap_action` supports `perform-action`
-(also the older `call-service`), `more-info` and `navigate`. All settings are also in
-the visual editor.
+All settings are also in the visual editor.
 
 After a choice the card keeps showing it for up to 4 s while Home Assistant catches up.
 If the action doesn't change the entity (e.g. the automation that sets the scene's option
