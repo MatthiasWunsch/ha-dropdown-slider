@@ -149,6 +149,8 @@
       { option: "II", label: "Ambiente", icon: "mdi:lamps-outline" },
       { option: "I", label: "Kerzen", icon: "mdi:candle" },
       { option: "0", label: "Aus", icon: "mdi:lightbulb-off-outline", color: "blue-grey" },
+      { option: "IIII", hidden: true },
+      { option: "Kino", hidden: true },
     ],
   };
   // With actions instead of select_option: each option turns on its scene.
@@ -160,6 +162,8 @@
       { option: "II", label: "Ambiente", tap_action: scene("scene.ii_ambiente") },
       { option: "I", label: "Kerzen", tap_action: scene("scene.i_kerzenschein") },
       { option: "0", label: "Aus", color: "blue-grey", tap_action: scene("scene.oben_und_aussen_aus") },
+      { option: "IIII", hidden: true },
+      { option: "Kino", hidden: true },
     ],
   };
   const configs = [
