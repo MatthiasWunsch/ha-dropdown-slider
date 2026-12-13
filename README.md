@@ -52,7 +52,8 @@ options:                   # optional, default: the entity's options in its orde
   - option: "0"
     label: Aus
     icon: mdi:lightbulb-off-outline
-    color: blue-grey       # optional, overrides color for this option
+    color: blue-grey       # optional, overrides color for this option: a theme color name,
+                           # any CSS color (#e07a5f) or [r, g, b]
 ```
 
 `options` decides which of the entity's options are shown and in which order; leave out

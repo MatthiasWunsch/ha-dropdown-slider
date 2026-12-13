@@ -44,7 +44,11 @@ const THEME_COLORS = new Set([
   "blue-grey", "black", "white",
 ]);
 
-const cssColor = (color) => (THEME_COLORS.has(color) ? `var(--${color}-color)` : color);
+// Theme color name → its variable; [r, g, b] → rgb(); anything else (e.g. #e07a5f) as is.
+const cssColor = (color) => {
+  if (Array.isArray(color)) return `rgb(${color.slice(0, 3).join(", ")})`;
+  return THEME_COLORS.has(color) ? `var(--${color}-color)` : String(color);
+};
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const escapeHtml = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
