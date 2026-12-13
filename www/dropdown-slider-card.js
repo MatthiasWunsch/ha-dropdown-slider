@@ -26,7 +26,7 @@
  * No build step: plain web component, no dependencies.
  */
 
-const VERSION = "1.3.0";
+const VERSION = "1.3.1";
 
 const PENDING_TIMEOUT = 4000; // ms we keep showing the chosen option while HA catches up
 const HOLD_TIME = 500; // ms without sliding that opens more-info
@@ -301,14 +301,26 @@ class DropdownSliderCard extends HTMLElement {
 
   connectedCallback() {
     if (!this._resizeObserver) {
-      this._resizeObserver = new ResizeObserver(() => this._applyOrientation());
+      this._resizeObserver = new ResizeObserver(() => {
+        this._applyOrientation();
+        this._applyThemeStyle();
+      });
     }
     this._resizeObserver.observe(this);
     this._applyOrientation();
+    // On a cold start the theme can arrive after the card's first render. Check again when
+    // HA applies a theme (it sets variables on <html>) and a few times shortly after.
+    if (!this._themeObserver) {
+      this._themeObserver = new MutationObserver(() => this._applyThemeStyle());
+    }
+    this._themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["style", "class"] });
+    this._themeTimers = [0, 300, 1000, 3000].map((t) => setTimeout(() => this._applyThemeStyle(), t));
   }
 
   disconnectedCallback() {
     this._resizeObserver?.disconnect();
+    this._themeObserver?.disconnect();
+    (this._themeTimers ?? []).forEach(clearTimeout);
     clearTimeout(this._press?.holdTimer);
     this._press = null;
   }
@@ -415,8 +427,7 @@ class DropdownSliderCard extends HTMLElement {
     this._build();
 
     const { track } = this._els;
-    // Interior Refine / Atelier fill active chips and set --rf-on-state for the glyph on them.
-    track.classList.toggle("filled", !!getComputedStyle(this).getPropertyValue("--rf-on-state").trim());
+    this._applyThemeStyle();
     if (this._config.color) track.style.setProperty("--ds-active-color", cssColor(this._config.color));
     else track.style.removeProperty("--ds-active-color");
 
@@ -430,6 +441,14 @@ class DropdownSliderCard extends HTMLElement {
     if (this._pending !== null && stateObj?.state === this._pending) this._clearPending();
 
     if (!this._press) this._render();
+  }
+
+  // Interior Refine / Atelier fill active chips and set --rf-on-state for the glyph on them.
+  // Read from the computed style, so it follows theme and light/dark changes.
+  _applyThemeStyle() {
+    if (!this._els || !this.isConnected) return;
+    const filled = !!getComputedStyle(this).getPropertyValue("--rf-on-state").trim();
+    this._els.track.classList.toggle("filled", filled);
   }
 
   _currentIndex() {
