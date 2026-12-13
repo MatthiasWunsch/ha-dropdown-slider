@@ -26,7 +26,7 @@
  * No build step: plain web component, no dependencies.
  */
 
-const VERSION = "1.2.0";
+const VERSION = "1.3.0";
 
 const PENDING_TIMEOUT = 4000; // ms we keep showing the chosen option while HA catches up
 const HOLD_TIME = 500; // ms without sliding that opens more-info
@@ -95,6 +95,10 @@ const STYLE = `
   .vertical .track {
     flex-direction: column;
     touch-action: none;
+  }
+  :host([edit-mode]) .track {
+    pointer-events: none;
+    touch-action: auto;
   }
   .track:focus-visible {
     box-shadow: inset 0 0 0 2px var(--ds-color);
@@ -227,66 +231,8 @@ class DropdownSliderCard extends HTMLElement {
     return { entity: entity ?? "input_select.example" };
   }
 
-  static getConfigForm() {
-    return {
-      schema: [
-        { name: "entity", required: true, selector: { entity: { domain: DOMAINS } } },
-        {
-          type: "grid",
-          name: "",
-          schema: [
-            {
-              name: "orientation",
-              default: "horizontal",
-              selector: {
-                select: {
-                  mode: "dropdown",
-                  options: [
-                    { value: "horizontal", label: "Horizontal" },
-                    { value: "vertical", label: "Vertical" },
-                    { value: "auto", label: "Automatic (by card shape)" },
-                  ],
-                },
-              },
-            },
-            { name: "color", selector: { ui_color: {} } },
-          ],
-        },
-        { name: "show_labels", default: true, selector: { boolean: {} } },
-        {
-          name: "options",
-          selector: {
-            object: {
-              multiple: true,
-              label_field: "option",
-              description_field: "label",
-              fields: {
-                option: { label: "Option", required: true, selector: { text: {} } },
-                label: { label: "Label", selector: { text: {} } },
-                icon: { label: "Icon", selector: { icon: {} } },
-                color: { label: "Color", selector: { ui_color: {} } },
-                tap_action: { label: "Action", selector: { ui_action: {} } },
-              },
-            },
-          },
-        },
-      ],
-      computeLabel: (schema) =>
-        ({
-          entity: "Entity (input_select or select)",
-          orientation: "Orientation",
-          color: "Color (optional)",
-          show_labels: "Show labels",
-          options: "Options (optional)",
-        })[schema.name],
-      computeHelper: (schema) =>
-        ({
-          color: "Default: the theme's slider color.",
-          options:
-            "Which options to show, in which order, and how. Empty: all options of the entity. " +
-            "Without an action, choosing an option selects it on the entity.",
-        })[schema.name],
-    };
+  static getConfigElement() {
+    return document.createElement("dropdown-slider-card-editor");
   }
 
   setConfig(config) {
@@ -303,13 +249,11 @@ class DropdownSliderCard extends HTMLElement {
     let options = config.options ?? null;
     if (options !== null) {
       if (!Array.isArray(options)) throw new Error("options must be a list.");
-      options = options.map((o) => {
-        if (typeof o === "string" || typeof o === "number") return { option: String(o) };
-        if (!o || o.option === undefined || o.option === null) {
-          throw new Error("Each entry in options needs an option.");
-        }
-        return { ...o, option: String(o.option) };
-      });
+      options = options
+        .map((o) => (typeof o === "string" || typeof o === "number" ? { option: String(o) } : o))
+        // An entry without an option (e.g. half-typed in an editor) is skipped, not an error.
+        .filter((o) => o && o.option !== undefined && o.option !== null && o.option !== "")
+        .map((o) => ({ ...o, option: String(o.option) }));
       if (!options.length) options = null;
     }
     this._config = { ...config, orientation, options, show_labels: config.show_labels !== false };
@@ -324,6 +268,17 @@ class DropdownSliderCard extends HTMLElement {
 
   get hass() {
     return this._hass;
+  }
+
+  // HA sets this while the dashboard is in edit mode: taps and drags then belong to the
+  // dashboard (open the editor, move the card), not to the card.
+  set editMode(value) {
+    this._editMode = !!value;
+    this.toggleAttribute("edit-mode", this._editMode);
+  }
+
+  get editMode() {
+    return !!this._editMode;
   }
 
   // Sections view: one row across the whole section by default, resizable.
@@ -504,7 +459,7 @@ class DropdownSliderCard extends HTMLElement {
   }
 
   _onPointerDown(e) {
-    if (this._isDisabled() || e.button > 0 || !this._options.length) return;
+    if (this._editMode || this._isDisabled() || e.button > 0 || !this._options.length) return;
     const index = Math.round(this._posFromEvent(e));
     const current = this._currentIndex();
     this._els.track.setPointerCapture?.(e.pointerId);
@@ -574,7 +529,7 @@ class DropdownSliderCard extends HTMLElement {
   }
 
   _onKeyDown(e) {
-    if (this._isDisabled() || !this._options.length) return;
+    if (this._editMode || this._isDisabled() || !this._options.length) return;
     const n = this._options.length;
     const cur = this._currentIndex();
     const next = {
@@ -657,6 +612,236 @@ class DropdownSliderCard extends HTMLElement {
     if (this._hass?.vibrate === false) return; // Profile → Vibrate is off
     window.dispatchEvent(new CustomEvent("haptic", { detail: type }));
   }
+}
+
+// ---------- Visual editor ----------
+
+const EDITOR_STYLE = `
+  .hint { color: var(--secondary-text-color); font-size: 14px; margin: 16px 0 8px; }
+  h3 { font-size: 16px; font-weight: 500; margin: 24px 0 4px; }
+  .opt {
+    border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.25));
+    border-radius: 12px;
+    padding: 8px 12px 12px;
+    margin-top: 8px;
+  }
+  .opt.hidden .form { display: none; }
+  .opt.hidden .head .name { color: var(--secondary-text-color); }
+  .head { display: flex; align-items: center; gap: 4px; min-height: 40px; }
+  .head .name { flex: 1; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .head button {
+    display: flex; align-items: center; justify-content: center;
+    width: 36px; height: 36px; padding: 0; border: none; border-radius: 50%;
+    background: none; color: var(--primary-text-color); cursor: pointer;
+  }
+  .head button:hover { background: rgba(127, 127, 127, 0.15); }
+  .head button[disabled] { opacity: 0.3; cursor: default; background: none; }
+  .head label { display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 14px; }
+  .head input { width: 18px; height: 18px; accent-color: var(--primary-color); cursor: pointer; }
+`;
+
+const MAIN_SCHEMA = [
+  { name: "entity", required: true, selector: { entity: { domain: DOMAINS } } },
+  {
+    type: "grid",
+    name: "",
+    schema: [
+      {
+        name: "orientation",
+        selector: {
+          select: {
+            mode: "dropdown",
+            options: [
+              { value: "horizontal", label: "Horizontal" },
+              { value: "vertical", label: "Vertical" },
+              { value: "auto", label: "Automatic (by card shape)" },
+            ],
+          },
+        },
+      },
+      { name: "color", selector: { ui_color: {} } },
+    ],
+  },
+  { name: "show_labels", selector: { boolean: {} } },
+];
+
+const OPTION_SCHEMA = [
+  {
+    type: "grid",
+    name: "",
+    schema: [
+      { name: "label", selector: { text: {} } },
+      { name: "icon", selector: { icon: {} } },
+    ],
+  },
+  { name: "color", selector: { ui_color: {} } },
+];
+
+const LABELS = {
+  entity: "Entity (input_select or select)",
+  orientation: "Orientation",
+  color: "Color (optional)",
+  show_labels: "Show labels",
+  label: "Label",
+  icon: "Icon",
+};
+
+// One block per option of the entity: show/hide, move up/down, label, icon, color.
+// Writes `options:` as the shown options in their order. Actions stay YAML-only but are kept.
+class DropdownSliderCardEditor extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._config = null;
+    this._hass = null;
+    this._structure = null;
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._render();
+  }
+
+  setConfig(config) {
+    this._config = { ...config };
+    this._render();
+  }
+
+  // Options of the card: shown ones (from the config, in its order) first, then the
+  // entity's other options, hidden.
+  _rows() {
+    const entityOptions = (this._hass?.states[this._config.entity]?.attributes?.options ?? []).map(String);
+    const configured = Array.isArray(this._config.options)
+      ? this._config.options
+          .map((o) => (typeof o === "string" || typeof o === "number" ? { option: String(o) } : { ...o }))
+          .filter((o) => o && o.option !== undefined && o.option !== null && o.option !== "")
+          .map((o) => ({ ...o, option: String(o.option), shown: true }))
+      : entityOptions.map((option) => ({ option, shown: true }));
+    const seen = new Set(configured.map((o) => o.option));
+    return configured.concat(entityOptions.filter((o) => !seen.has(o)).map((option) => ({ option, shown: false })));
+  }
+
+  _render() {
+    if (!this._config || !this._hass) return;
+    this._rowsCache = this._rows();
+    const structure = JSON.stringify([this._config.entity, this._rowsCache.map((r) => [r.option, r.shown])]);
+    if (structure !== this._structure) {
+      this._structure = structure;
+      this._build();
+    }
+    // Update values in place (keeps focus and cursor while typing).
+    this._main.hass = this._hass;
+    this._main.data = {
+      orientation: "horizontal",
+      show_labels: true,
+      ...this._config,
+    };
+    this._optionForms.forEach((form, i) => {
+      const r = this._rowsCache[i];
+      form.hass = this._hass;
+      form.data = { label: r.label ?? "", icon: r.icon ?? "", color: r.color ?? "" };
+    });
+  }
+
+  _build() {
+    const root = this.shadowRoot;
+    root.innerHTML = `<style>${EDITOR_STYLE}</style><div class="main"></div><div class="options"></div>`;
+    const main = document.createElement("ha-form");
+    main.schema = MAIN_SCHEMA;
+    main.computeLabel = (s) => LABELS[s.name];
+    main.computeHelper = (s) => (s.name === "color" ? "Default: the theme's slider color." : undefined);
+    main.addEventListener("value-changed", (e) => {
+      e.stopPropagation();
+      const value = { ...e.detail.value };
+      if (value.entity !== this._config.entity) delete value.options; // new entity: start with all its options
+      this._emit(value);
+    });
+    root.querySelector(".main").appendChild(main);
+    this._main = main;
+
+    const box = root.querySelector(".options");
+    this._optionForms = [];
+    const rows = this._rowsCache;
+    if (!rows.length) {
+      box.innerHTML = `<div class="hint">Choose an entity to set up its options.</div>`;
+      return;
+    }
+    box.innerHTML = `<h3>Options</h3><div class="hint">Shown options appear in this order. Turn an option off to hide it.</div>`;
+    const lastShown = rows.reduce((n, r, i) => (r.shown ? i : n), -1);
+    rows.forEach((r, i) => {
+      const el = document.createElement("div");
+      el.className = `opt${r.shown ? "" : " hidden"}`;
+      el.innerHTML = `
+        <div class="head">
+          <span class="name"></span>
+          <button class="up" title="Move up"${!r.shown || i === 0 ? " disabled" : ""}><ha-icon icon="mdi:arrow-up"></ha-icon></button>
+          <button class="down" title="Move down"${!r.shown || i >= lastShown ? " disabled" : ""}><ha-icon icon="mdi:arrow-down"></ha-icon></button>
+          <label><input type="checkbox"${r.shown ? " checked" : ""}> Show</label>
+        </div>
+        <div class="form"></div>`;
+      el.querySelector(".name").textContent = r.option;
+      el.querySelectorAll("ha-icon").forEach((ic) => (ic.icon = ic.getAttribute("icon")));
+      el.querySelector(".up").addEventListener("click", () => this._move(i, -1));
+      el.querySelector(".down").addEventListener("click", () => this._move(i, 1));
+      el.querySelector("input").addEventListener("change", (e) => this._toggle(i, e.target.checked));
+      const form = document.createElement("ha-form");
+      form.schema = OPTION_SCHEMA;
+      form.computeLabel = (s) => LABELS[s.name];
+      form.addEventListener("value-changed", (e) => {
+        e.stopPropagation();
+        this._changeOption(i, e.detail.value);
+      });
+      el.querySelector(".form").appendChild(form);
+      box.appendChild(el);
+      this._optionForms.push(form);
+    });
+  }
+
+  _writeOptions(rows) {
+    const options = rows
+      .filter((r) => r.shown)
+      .map(({ shown, ...o }) => {
+        for (const k of ["label", "icon", "color"]) if (o[k] === "" || o[k] === undefined) delete o[k];
+        return o;
+      });
+    this._emit({ ...this._config, options });
+  }
+
+  _move(i, dir) {
+    const rows = this._rows();
+    const j = i + dir;
+    if (j < 0 || j >= rows.length || !rows[j].shown) return;
+    [rows[i], rows[j]] = [rows[j], rows[i]];
+    this._writeOptions(rows);
+  }
+
+  _toggle(i, shown) {
+    const rows = this._rows();
+    const [row] = rows.splice(i, 1);
+    row.shown = shown;
+    // Shown: goes to the end of the shown ones. Hidden: moves below them.
+    const lastShown = rows.reduce((n, r, k) => (r.shown ? k : n), -1);
+    rows.splice(lastShown + 1, 0, row);
+    this._writeOptions(rows);
+  }
+
+  _changeOption(i, value) {
+    const rows = this._rows();
+    rows[i] = { ...rows[i], label: value.label, icon: value.icon, color: value.color };
+    this._writeOptions(rows);
+  }
+
+  _emit(config) {
+    for (const k of ["color", "orientation"]) if (config[k] === "" || config[k] === undefined) delete config[k];
+    if (config.show_labels === true) delete config.show_labels;
+    this._config = config;
+    this._render();
+    this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
+  }
+}
+
+if (!customElements.get("dropdown-slider-card-editor")) {
+  customElements.define("dropdown-slider-card-editor", DropdownSliderCardEditor);
 }
 
 if (!customElements.get("dropdown-slider-card")) {

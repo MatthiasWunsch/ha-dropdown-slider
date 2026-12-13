@@ -74,7 +74,12 @@ give the option a `tap_action` (`perform-action`, also the older `call-service`,
         transition: 1
 ```
 
-All settings are also in the visual editor.
+All settings are also in the visual editor: it lists every option of the entity with
+Show on/off, up/down to reorder, and label, icon and color per option. Actions
+(`tap_action`) are YAML-only, but the editor keeps them.
+
+In dashboard edit mode the card doesn't react to taps or drags, so the dashboard's own
+edit overlay (pencil, ⋮ menu, moving the card) works as for any other card.
 
 After a choice the card keeps showing it for up to 4 s while Home Assistant catches up.
 If the action doesn't change the entity (e.g. the automation that sets the scene's option
