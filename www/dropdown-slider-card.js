@@ -26,7 +26,7 @@
  * No build step: plain web component, no dependencies.
  */
 
-const VERSION = "1.4.0";
+const VERSION = "1.4.1";
 
 const PENDING_TIMEOUT = 4000; // ms we keep showing the chosen option while HA catches up
 const HOLD_TIME = 500; // ms without sliding that opens more-info
@@ -244,9 +244,24 @@ class DropdownSliderCard extends HTMLElement {
 
   // ---------- Lovelace API ----------
 
+  // Card picker preview: pick the entity that makes the nicest card: an input_select with a
+  // handful of short options whose current option is among the shown ones.
   static getStubConfig(hass) {
-    const entity = Object.keys(hass?.states ?? {}).find((id) => DOMAINS.includes(id.split(".")[0]));
-    return { entity: entity ?? "input_select.example" };
+    let best = null;
+    for (const [id, st] of Object.entries(hass?.states ?? {})) {
+      if (!DOMAINS.includes(id.split(".")[0]) || DISABLED_STATES.includes(st.state)) continue;
+      const options = (st.attributes?.options ?? []).map(String);
+      if (options.length < 2) continue;
+      const shown = options.slice(0, DEFAULT_MAX);
+      const avgLen = shown.reduce((n, o) => n + o.length, 0) / shown.length;
+      const score =
+        (id.startsWith("input_select.") ? 0 : 2) + // helpers are usually the user's own scenes/modes
+        Math.abs(Math.min(shown.length, 6) - 4) * 0.5 +
+        Math.max(0, avgLen - 4) * 0.4 + // long labels get cut off in a narrow preview
+        (shown.includes(st.state) ? 0 : 6); // no highlight otherwise
+      if (!best || score < best.score) best = { id, score };
+    }
+    return { entity: best?.id ?? "input_select.example" };
   }
 
   static getConfigElement() {
