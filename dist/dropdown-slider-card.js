@@ -8,17 +8,17 @@
  * the choice is made on release.
  *
  *   type: custom:dropdown-slider-card
- *   entity: input_select.wohnkuche_szene
+ *   entity: input_select.living_room_scene
  *   color: amber              # optional: theme color name or any CSS color (default: theme's slider color)
  *   orientation: horizontal   # optional: horizontal | vertical | auto (default horizontal)
  *   show_labels: true         # optional (default true)
  *   options:                  # optional, default: the entity's options (the first 6)
- *     - option: III           # the entity's option this segment stands for
- *       label: Hell           # optional, default: the option
+ *     - option: Bright        # the entity's option this segment stands for
+ *       label: Bright         # optional, default: the option
  *       icon: mdi:lamps       # optional (with a scene action: the scene's icon)
  *       color: amber          # optional, overrides the card's color for this option
  *       tap_action: ...       # optional, default: select_option on the entity
- *     - "0"                   # a plain string works too
+ *     - "Off"                 # a plain string works too
  *
  * Hold an option (without sliding) to open the entity's more-info dialog.
  * Keyboard: arrow keys move and choose, Home/End jump to the ends.
@@ -26,7 +26,7 @@
  * No build step: plain web component, no dependencies.
  */
 
-const VERSION = "1.4.1";
+const VERSION = "1.0.0";
 
 const PENDING_TIMEOUT = 4000; // ms we keep showing the chosen option while HA catches up
 const HOLD_TIME = 500; // ms without sliding that opens more-info
@@ -70,9 +70,9 @@ const STYLE = `
   :host {
     display: block;
     height: 100%;
-    /* Theme hooks. Refine's --rf-* tokens are used when present, HA's defaults otherwise. */
-    --ds-ease: var(--rf-ease, cubic-bezier(0.2, 0.8, 0.2, 1));
-    --ds-dur: var(--rf-dur-base, 260ms);
+    /* Theme hooks: a theme can set these, the card's defaults apply otherwise. */
+    --ds-ease: var(--dropdown-slider-ease, cubic-bezier(0.2, 0.8, 0.2, 1));
+    --ds-dur: var(--dropdown-slider-duration, 260ms);
     /* The lens glides with a little overshoot, like iOS. */
     --ds-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
     --ds-pad: 4px;
@@ -134,7 +134,7 @@ const STYLE = `
     border-radius: var(--dropdown-slider-lens-radius, var(--ha-tile-icon-border-radius, 999px));
     transform: translateX(calc(100% * var(--ds-pos, 0))) scale(1);
     /* Looks like the active icon chip on tiles: the color at 20 % (HA default), or filled
-       where the theme fills active chips (Interior Refine / Atelier, see .filled). */
+       filled where the theme sets --dropdown-slider-lens-icon-color (see .filled). */
     background-color: color-mix(in srgb, var(--ds-color) var(--ds-chip-fill, 20%), transparent);
     transition:
       transform 420ms var(--ds-spring),
@@ -194,12 +194,12 @@ const STYLE = `
   .opt.active {
     color: var(--ds-opt-color, var(--ds-color));
   }
-  /* Themes with filled active chips: full color behind, the theme's on-state color on top. */
+  /* Themes with filled active chips: full color behind, the theme's icon color on top. */
   .filled {
     --ds-chip-fill: 100%;
   }
   .filled .opt.active {
-    color: var(--rf-on-state, #fff);
+    color: var(--dropdown-slider-lens-icon-color, #fff);
   }
   .opt ha-icon {
     --mdc-icon-size: 22px;
@@ -469,11 +469,12 @@ class DropdownSliderCard extends HTMLElement {
     if (!this._press) this._render();
   }
 
-  // Interior Refine / Atelier fill active chips and set --rf-on-state for the glyph on them.
+  // A theme that fills active icon chips sets --dropdown-slider-lens-icon-color: the lens is
+  // then filled with the active color and the icon and label on it take that color.
   // Read from the computed style, so it follows theme and light/dark changes.
   _applyThemeStyle() {
     if (!this._els || !this.isConnected) return;
-    const filled = !!getComputedStyle(this).getPropertyValue("--rf-on-state").trim();
+    const filled = !!getComputedStyle(this).getPropertyValue("--dropdown-slider-lens-icon-color").trim();
     this._els.track.classList.toggle("filled", filled);
   }
 
@@ -999,7 +1000,7 @@ if (!customElements.get("dropdown-slider-card")) {
   window.customCards = window.customCards || [];
   window.customCards.push({
     type: "dropdown-slider-card",
-    name: "Dropdown Slider",
+    name: "Dropdown Slider Card",
     description: "Options of an input_select or select in a row, like the iOS tab bar. Tap or slide to choose.",
     preview: true,
     documentationURL: "https://github.com/MatthiasWunsch/ha-dropdown-slider",
